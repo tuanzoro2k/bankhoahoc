@@ -1,0 +1,363 @@
+// Prisma schema cho bankhoahoc — see IMPLEMENTATION_PLAN.md mục 6
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============ ENUMS ============
+
+enum Role {
+  USER
+  ADMIN
+}
+
+enum OrderStatus {
+  PENDING
+  PAID
+  FAILED
+  REFUNDED
+  CANCELED
+}
+
+enum PaymentProvider {
+  VNPAY
+  MOMO
+}
+
+enum MembershipTier {
+  MONTHLY
+  QUARTERLY
+  YEARLY
+}
+
+enum MembershipStatus {
+  ACTIVE
+  EXPIRED
+  CANCELED
+}
+
+enum LessonType {
+  VIDEO
+  TEXT
+  QUIZ
+}
+
+// ============ MODELS ============
+
+model User {
+  id            String    @id @default(cuid())
+  email         String?   @unique
+  passwordHash  String?
+  phone         String?   @unique
+  phoneVerified Boolean   @default(false)
+  fullName      String
+  avatarUrl     String?
+  role          Role      @default(USER)
+  emailVerified Boolean   @default(false)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  refreshTokens RefreshToken[]
+  purchases     Purchase[]
+  memberships   Membership[]
+  courseAccess  CourseAccess[]
+  progress      Progress[]
+  orders        Order[]
+  notes         Note[]
+  blogPosts     BlogPost[]
+
+  @@index([email])
+  @@index([phone])
+  @@map("users")
+}
+
+model RefreshToken {
+  id        String    @id @default(cuid())
+  userId    String
+  tokenHash String    @unique
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime  @default(now())
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("refresh_tokens")
+}
+
+model Category {
+  id        String   @id @default(cuid())
+  slug      String   @unique
+  name      String
+  iconUrl   String?
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now())
+
+  courses    Course[]
+  blogPosts  BlogPost[]
+
+  @@map("categories")
+}
+
+model BlogPost {
+  id          String    @id @default(cuid())
+  slug        String    @unique
+  title       String
+  excerpt     String?
+  contentMd   String
+  coverUrl    String?
+  categoryId  String?
+  authorId    String
+  isPublished Boolean   @default(false)
+  publishedAt DateTime?
+  viewCount   Int       @default(0)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  category Category? @relation(fields: [categoryId], references: [id])
+  author   User      @relation(fields: [authorId], references: [id])
+
+  @@index([isPublished, publishedAt])
+  @@index([categoryId])
+  @@index([authorId])
+  @@map("blog_posts")
+}
+
+model Course {
+  id            String    @id @default(cuid())
+  slug          String    @unique
+  title         String
+  subtitle      String?
+  description   String
+  thumbnailUrl  String?
+  priceVnd      Int
+  discountVnd   Int?
+  durationMin   Int       @default(0)
+  level         String?
+  isPublished   Boolean   @default(false)
+  isFreePreview Boolean   @default(false)
+  categoryId    String
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  publishedAt   DateTime?
+
+  category     Category       @relation(fields: [categoryId], references: [id])
+  chapters     Chapter[]
+  purchases    Purchase[]
+  courseAccess CourseAccess[]
+  progress     Progress[]
+  notes        Note[]
+  orderItems   OrderItem[]
+
+  @@index([categoryId])
+  @@index([isPublished, publishedAt])
+  @@map("courses")
+}
+
+model Chapter {
+  id        String   @id @default(cuid())
+  courseId  String
+  title     String
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now())
+
+  course  Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  lessons Lesson[]
+
+  @@index([courseId])
+  @@map("chapters")
+}
+
+model Lesson {
+  id            String     @id @default(cuid())
+  chapterId     String
+  title         String
+  slug          String
+  type          LessonType @default(VIDEO)
+  videoKey      String?
+  videoDurMin   Int?
+  contentMd     String?
+  attachmentUrl String?
+  isFreePreview Boolean    @default(false)
+  sortOrder     Int        @default(0)
+  createdAt     DateTime   @default(now())
+
+  chapter  Chapter    @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+  progress Progress[]
+  notes    Note[]
+
+  @@unique([chapterId, slug])
+  @@index([chapterId])
+  @@map("lessons")
+}
+
+model Purchase {
+  id        String   @id @default(cuid())
+  userId    String
+  courseId  String
+  orderId   String   @unique
+  pricePaid Int
+  createdAt DateTime @default(now())
+
+  user   User   @relation(fields: [userId], references: [id])
+  course Course @relation(fields: [courseId], references: [id])
+  order  Order  @relation(fields: [orderId], references: [id])
+
+  @@unique([userId, courseId])
+  @@index([userId])
+  @@map("purchases")
+}
+
+model Membership {
+  id        String           @id @default(cuid())
+  userId    String
+  tier      MembershipTier
+  status    MembershipStatus @default(ACTIVE)
+  startsAt  DateTime         @default(now())
+  expiresAt DateTime
+  orderId   String?          @unique
+  createdAt DateTime         @default(now())
+
+  user  User   @relation(fields: [userId], references: [id])
+  order Order? @relation(fields: [orderId], references: [id])
+
+  @@index([userId, status])
+  @@index([expiresAt])
+  @@map("memberships")
+}
+
+model CourseAccess {
+  id        String    @id @default(cuid())
+  userId    String
+  courseId  String
+  source    String
+  expiresAt DateTime?
+  createdAt DateTime  @default(now())
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  course Course @relation(fields: [courseId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, courseId])
+  @@index([userId])
+  @@map("course_access")
+}
+
+model Progress {
+  id              String   @id @default(cuid())
+  userId          String
+  courseId        String
+  lessonId        String
+  watchedSec      Int      @default(0)
+  isCompleted     Boolean  @default(false)
+  lastPositionSec Int      @default(0)
+  updatedAt       DateTime @updatedAt
+  createdAt       DateTime @default(now())
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  course Course @relation(fields: [courseId], references: [id])
+  lesson Lesson @relation(fields: [lessonId], references: [id])
+
+  @@unique([userId, lessonId])
+  @@index([userId, courseId])
+  @@map("progress")
+}
+
+model Coupon {
+  id              String    @id @default(cuid())
+  code            String    @unique
+  discountPercent Int?
+  discountVnd     Int?
+  maxUses         Int?
+  usedCount       Int       @default(0)
+  expiresAt       DateTime?
+  isActive        Boolean   @default(true)
+  createdAt       DateTime  @default(now())
+
+  orders Order[]
+
+  @@map("coupons")
+}
+
+model Order {
+  id            String           @id @default(cuid())
+  orderCode     String           @unique
+  userId        String
+  totalVnd      Int
+  discountVnd   Int              @default(0)
+  finalVnd      Int
+  status        OrderStatus      @default(PENDING)
+  provider      PaymentProvider?
+  providerTxnId String?
+  couponId      String?
+  paidAt        DateTime?
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+
+  user       User        @relation(fields: [userId], references: [id])
+  coupon     Coupon?     @relation(fields: [couponId], references: [id])
+  items      OrderItem[]
+  purchase   Purchase?
+  membership Membership?
+
+  @@index([userId, status])
+  @@index([status, createdAt])
+  @@map("orders")
+}
+
+model OrderItem {
+  id             String          @id @default(cuid())
+  orderId        String
+  courseId       String?
+  membershipTier MembershipTier?
+  unitPriceVnd   Int
+  quantity       Int             @default(1)
+
+  order  Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  course Course? @relation(fields: [courseId], references: [id])
+
+  @@index([orderId])
+  @@map("order_items")
+}
+
+model Note {
+  id          String   @id @default(cuid())
+  userId      String
+  courseId    String
+  lessonId    String
+  contentMd   String
+  positionSec Int?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  course Course @relation(fields: [courseId], references: [id])
+  lesson Lesson @relation(fields: [lessonId], references: [id])
+
+  @@index([userId, lessonId])
+  @@map("notes")
+}
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  actorId    String?
+  actorEmail String?
+  action     String
+  method     String
+  path       String
+  targetType String?
+  targetId   String?
+  statusCode Int
+  ip         String?
+  userAgent  String?
+  metadata   Json?
+  createdAt  DateTime @default(now())
+
+  @@index([actorId, createdAt])
+  @@index([targetType, targetId])
+  @@index([createdAt])
+  @@map("audit_logs")
+}
